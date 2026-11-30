@@ -550,27 +550,35 @@ export interface ThumbnailOptions {
 
 /** Bölümün küçük resmi (1280×720 JPEG): "Thumbnail" kompozisyonundan tek kare, render kilidinin içinde. */
 export function renderThumbnail(opts: ThumbnailOptions): Promise<string> {
-  return withRenderLock(async () => {
-    await stageTypography(opts.timeline.typography, opts.publicDir);
-    const serveUrl = await bundle({ entryPoint: ENTRY, publicDir: resolve(opts.publicDir) });
-    const inputProps = { timeline: opts.timeline, shotId: opts.shotId, side: opts.side, title: opts.title };
-    const chromiumOptions = { gl: renderGl() };
-    const composition = await selectComposition({ serveUrl, id: "Thumbnail", inputProps, chromiumOptions, timeoutInMilliseconds: BROWSER_TIMEOUT_MS, ...launch() });
-    await renderStill({
-      serveUrl,
-      composition,
-      inputProps,
-      // Çekimin %80'i: giriş animasyonları bitmiş, kamera yaklaşmış.
-      frame: Math.floor((composition.durationInFrames - 1) * 0.8),
-      output: opts.output,
-      imageFormat: "jpeg",
-      jpegQuality: 92,
-      chromiumOptions,
-      timeoutInMilliseconds: BROWSER_TIMEOUT_MS,
-      ...launch(),
-    });
-    return opts.output;
-  }, opts.onWait);
+  return withRenderLock(
+    () =>
+      thumbnailOnce(opts).catch((e: unknown) => {
+        throw withBrowserHint(e);
+      }),
+    opts.onWait,
+  );
+}
+
+async function thumbnailOnce(opts: ThumbnailOptions): Promise<string> {
+  await stageTypography(opts.timeline.typography, opts.publicDir);
+  const serveUrl = await bundle({ entryPoint: ENTRY, publicDir: resolve(opts.publicDir) });
+  const inputProps = { timeline: opts.timeline, shotId: opts.shotId, side: opts.side, title: opts.title };
+  const chromiumOptions = { gl: renderGl() };
+  const composition = await selectComposition({ serveUrl, id: "Thumbnail", inputProps, chromiumOptions, timeoutInMilliseconds: BROWSER_TIMEOUT_MS, ...launch() });
+  await renderStill({
+    serveUrl,
+    composition,
+    inputProps,
+    // Çekimin %80'i: giriş animasyonları bitmiş, kamera yaklaşmış.
+    frame: Math.floor((composition.durationInFrames - 1) * 0.8),
+    output: opts.output,
+    imageFormat: "jpeg",
+    jpegQuality: 92,
+    chromiumOptions,
+    timeoutInMilliseconds: BROWSER_TIMEOUT_MS,
+    ...launch(),
+  });
+  return opts.output;
 }
 
 export interface FigurePreviewOptions {
@@ -585,21 +593,27 @@ export interface FigurePreviewOptions {
  * undefined döner (önizleme sonraki aşamada tamamlanır).
  */
 export function renderFigurePreviews(opts: FigurePreviewOptions): Promise<Record<string, string> | undefined> {
-  return ifRenderFree(async () => {
-    const serveUrl = await bundle({ entryPoint: ENTRY });
-    const browser = await openBrowser("chrome", { chromiumOptions: { gl: renderGl() }, ...launch() });
-    try {
-      const out: Record<string, string> = {};
-      for (const [name, figure] of Object.entries(opts.figures)) {
-        const inputProps = { figure };
-        const composition = await selectComposition({ serveUrl, id: "Figure", inputProps, puppeteerInstance: browser, timeoutInMilliseconds: BROWSER_TIMEOUT_MS });
-        const output = join(opts.outDir, `${name}.png`);
-        await renderStill({ serveUrl, composition, inputProps, frame: 0, output, imageFormat: "png", puppeteerInstance: browser, timeoutInMilliseconds: BROWSER_TIMEOUT_MS });
-        out[name] = output;
-      }
-      return out;
-    } finally {
-      await browser.close({ silent: true }).catch(() => {});
+  return ifRenderFree(() =>
+    figurePreviewsOnce(opts).catch((e: unknown) => {
+      throw withBrowserHint(e);
+    }),
+  );
+}
+
+async function figurePreviewsOnce(opts: FigurePreviewOptions): Promise<Record<string, string>> {
+  const serveUrl = await bundle({ entryPoint: ENTRY });
+  const browser = await openBrowser("chrome", { chromiumOptions: { gl: renderGl() }, ...launch() });
+  try {
+    const out: Record<string, string> = {};
+    for (const [name, figure] of Object.entries(opts.figures)) {
+      const inputProps = { figure };
+      const composition = await selectComposition({ serveUrl, id: "Figure", inputProps, puppeteerInstance: browser, timeoutInMilliseconds: BROWSER_TIMEOUT_MS });
+      const output = join(opts.outDir, `${name}.png`);
+      await renderStill({ serveUrl, composition, inputProps, frame: 0, output, imageFormat: "png", puppeteerInstance: browser, timeoutInMilliseconds: BROWSER_TIMEOUT_MS });
+      out[name] = output;
     }
-  });
+    return out;
+  } finally {
+    await browser.close({ silent: true }).catch(() => {});
+  }
 }

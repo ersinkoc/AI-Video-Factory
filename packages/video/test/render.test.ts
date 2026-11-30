@@ -562,6 +562,13 @@ describe("renderThumbnail", () => {
     expect(remotion.renderStill.mock.calls[0]![0]).not.toHaveProperty("scale");
     expect(existsSync(LOCK)).toBe(false);
   });
+
+  it("tarayıcı bağlantısı koparsa YS_BROWSER_EXECUTABLE ipucuyla hata verir", async () => {
+    vi.stubEnv("YS_BROWSER_EXECUTABLE", "");
+    remotion.selectComposition.mockRejectedValueOnce(new Error("browser has disconnected"));
+    await expect(renderThumbnail({ timeline, publicDir: "pub", shotId: "s1", side: "right", title: "Başlık", output: join(DIR, "err.jpg") })).rejects.toThrow("YS_BROWSER_EXECUTABLE");
+    expect(existsSync(LOCK)).toBe(false);
+  });
 });
 
 describe("3D figür önizlemesi", () => {
@@ -595,6 +602,10 @@ describe("3D figür önizlemesi", () => {
     browser.close.mockRejectedValue(new Error("zaten kapalı"));
     await expect(renderFigurePreviews({ figures: { a: figure }, outDir: DIR })).rejects.toThrow("kare alınamadı");
     expect(browser.close).toHaveBeenCalled();
+    expect(existsSync(LOCK)).toBe(false);
+    vi.stubEnv("YS_BROWSER_EXECUTABLE", "");
+    remotion.openBrowser.mockRejectedValueOnce(new Error("browser has disconnected"));
+    await expect(renderFigurePreviews({ figures: { a: figure }, outDir: DIR })).rejects.toThrow("YS_BROWSER_EXECUTABLE");
     expect(existsSync(LOCK)).toBe(false);
   });
 
