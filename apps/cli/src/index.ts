@@ -81,6 +81,12 @@ Komutlar:
               new için: [--motion animated|mixed|still|vector] [--manual: onaylarda dur] [--no-qa: kare kontrolü kapalı] [--no-realism: gerçeklik denetimi kapalı] [--side-views: yürüyen karakterlere yan görünüş] [--world: 3D sahne, vektör modunda; karakterler 3D figür, kamera hareketli] [--no-reverse-views: odalara ters açı çizilmez] [--no-set-dressing: odalara set eşyası konmaz] [--no-captions: altyazı videoya gömülmez, yalnız .srt] [--line outline|flat|sketch|ink]
               [--series "Seri adı"] [--style-pack auto|custom|<paket>]  (paketler: pnpm ys styles)
               [--presenter <banka kimliği>] [--with <kimlik,kimlik>]  bankadan sunucu/karakter (vektör; bölüm onların stiline geçer)
+  episode publish <id> [--short] [--platform youtube,tiktok,instagram] [--privacy private|unlisted|public]
+              [--schedule 2026-12-05T18:00] [--timezone Europe/Istanbul] [--dry-run] [--ai-label|--no-ai-label] [--force-new]
+                                    İsteğe bağlı: videoyu ya da Short'u paketin başlık, açıklama, etiket ve küçük resmiyle
+                                    Upload-Post üzerinden yayınlar (.env: UPLOAD_POST_API_KEY, UPLOAD_POST_USER;
+                                    varsayılan youtube ve private; YZ etiketi üretilmiş bölümde açık, kendi videondan
+                                    yapılan Short'ta kapalı). Ayrıntı: docs/CLI.md
   render-demo                       API'siz yerel Remotion testi (FFmpeg görselleri)
   lessons [--curate]                Orkestratörün ders defteri; --curate benzer kuralları birleştirir (Claude çağırır, ~$0.01)
 
@@ -187,6 +193,14 @@ async function main(): Promise<void> {
       color: { type: "string", multiple: true },
       asset: { type: "string", multiple: true },
       narration: { type: "boolean", default: false },
+      platform: { type: "string" },
+      privacy: { type: "string" },
+      schedule: { type: "string" },
+      timezone: { type: "string" },
+      "dry-run": { type: "boolean", default: false },
+      "ai-label": { type: "boolean", default: false },
+      "no-ai-label": { type: "boolean", default: false },
+      "force-new": { type: "boolean", default: false },
       help: { type: "boolean", short: "h", default: false },
       // "--version" seçenek olarak tanımlı değilse parseArgs "Unknown option" ile düşüyordu.
       version: { type: "boolean", default: false },
@@ -334,6 +348,10 @@ async function main(): Promise<void> {
       noNarration: values["no-narration"],
       noTranscribe: values["no-transcribe"],
       noMusic: values["no-music"],
+      dryRun: values["dry-run"],
+      aiLabel: values["ai-label"],
+      noAiLabel: values["no-ai-label"],
+      forceNew: values["force-new"],
       stylePack: values["style-pack"],
       gate: positionals[3],
       pick: positionals[3],

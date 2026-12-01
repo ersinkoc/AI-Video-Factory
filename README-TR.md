@@ -120,6 +120,8 @@ Herhangi bir konuda seslendirilmiş, görselli bir video; 16:9 ya da 9:16.
 - yatay bölümden 9:16 `<kimlik>.short.mp4`;
 - her çekim için inceleme raporu.
 
+Paylaşım sizde. Paketi terminalden YouTube, TikTok ya da Instagram'a göndermek için [Yayınlama](docs/CLI.md#publishing-optional) bölümüne bakın (isteğe bağlı, varsayılan olarak kapalı).
+
 **Maliyet**
 - Claude ajanları.
 - Anlatım (TTS).

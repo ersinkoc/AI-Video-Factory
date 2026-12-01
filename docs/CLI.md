@@ -148,6 +148,35 @@ approval. The frames are the Shots tab's previews; `--no-qa` skips the check.
 `episode show` prints the rhythm sheet, the scenes and any remaining check findings. In the Studio: **New episode →
 Motion-graphics film**; the Script tab shows the treatment and **Remake with a note** sends a note to the director.
 
+## Publishing (optional)
+
+Nothing is posted automatically. `episode publish` sends a finished episode, or its Short, through
+[Upload-Post](https://www.upload-post.com) with the title, description (chapters and hashtags), tags and
+thumbnail from the publishing package. Set `UPLOAD_POST_API_KEY` and `UPLOAD_POST_USER` (the Upload-Post
+profile name) in `.env`; without them the rest of the app is unchanged.
+
+```bash
+pnpm ys episode publish <id> --dry-run                    # print what would be posted; sends nothing
+pnpm ys episode publish <id>                              # main video to YouTube, private
+pnpm ys episode publish <id> --short --platform youtube,tiktok --privacy unlisted
+pnpm ys episode publish <id> --short --platform tiktok,instagram --privacy public --schedule 2026-12-05T18:00 --timezone Europe/Istanbul
+```
+
+- The command prints the file, platforms, title, privacy and time before sending.
+- `--privacy` defaults to `UPLOAD_POST_PRIVACY` or `private`. TikTok gets `SELF_ONLY` unless it is `public`.
+  Instagram has no private posts, so it needs `--privacy public` on the command itself; `UPLOAD_POST_PRIVACY=public`
+  alone is not enough.
+- Episodes made from a topic and motion-graphics films are labelled as AI-generated (`is_ai_generated`).
+  Shorts cut from your own footage or from your YouTube video are not, since the material is yours.
+  `--ai-label` or `--no-ai-label` overrides the default; the plan shows which one applies.
+- The `request_id` comes from the profile, video, title, description, tags, thumbnail, platforms, privacy and time,
+  so a repeated command sends the same idempotency key. Each attempt is also recorded next to the video in
+  `<video>.upload-post.json`. Running the same command again later, even after the 24-hour idempotency window,
+  checks the recorded attempt instead of uploading: it stops if that post went out, is still running, is scheduled
+  or has an unknown result. Only a rejected or failed attempt is sent again. `--force-new` opens a second post on
+  purpose. If the result is unknown (network error or server error), the command checks the status and says so;
+  check the post in the Upload-Post dashboard before using `--force-new`.
+
 ## Agents through ACP
 
 Every agent normally runs on Claude through the Agent SDK. On the Studio's **Models** page you can also add an
