@@ -117,9 +117,9 @@ it("publish loads the episode and passes only the publish options on; a dry run 
   writeFileSync(short, "sahte");
   const fetch = vi.spyOn(globalThis, "fetch");
   const { pipeline } = fakePipeline([base({ short: { path: short, title: "Kısa", scenes: [], sec: 30, at: "t" } })]);
-  await episodeCommand(pipeline, "publish", "e1", { short: true, platform: "youtube,tiktok", privacy: "unlisted", schedule: "2026-12-05T18:00", timezone: "Europe/Istanbul", dryRun: true, topic: "yok sayılır" });
+  await episodeCommand(pipeline, "publish", "e1", { short: true, platform: "youtube,tiktok", privacy: "unlisted", schedule: "2026-12-05T18:00", timezone: "Europe/Istanbul", dryRun: true, aiLabel: true, noAiLabel: true, topic: "yok sayılır" });
   expect(fetch).not.toHaveBeenCalled();
-  expect(out).toEqual(expect.arrayContaining(["Upload-Post yayını: e1 (Short)", "  Platformlar: youtube, tiktok", "  Gizlilik:    unlisted", "  Zaman:       2026-12-05T18:00 (Europe/Istanbul)"]));
+  expect(out).toEqual(expect.arrayContaining(["Upload-Post yayını: e1 (Short)", "  Platformlar: youtube, tiktok", "  Gizlilik:    unlisted", "  Zaman:       2026-12-05T18:00 (Europe/Istanbul)", "  YZ etiketi:  kapalı (is_ai_generated)"]));
   await expect(episodeCommand(pipeline, "publish", undefined, {})).rejects.toThrow("bölüm kimliği");
 });
 

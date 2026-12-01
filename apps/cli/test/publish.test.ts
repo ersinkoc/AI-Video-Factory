@@ -71,6 +71,18 @@ describe("publishPlan", () => {
     expect(publishPlan(base(), { timezone: "Europe/Istanbul" }, {}).timezone).toBeUndefined();
   });
 
+  it("labels only generated episodes as AI by default; the flags override it and --no-ai-label wins", () => {
+    const footage = base({ input: { ...base().input, footage: { sources: [], narration: true, transcribe: true, texts: [] } } as EpisodeState["input"] });
+    const fromYoutube = base({ input: { ...base().input, fromYoutube: { analysis: "a1", candidate: "c1", url: "https://youtu.be/x" } } as EpisodeState["input"] });
+    const film = base({ input: { ...base().input, motion: { colors: [], images: [], narration: false } } as EpisodeState["input"] });
+    expect([base(), film, footage, fromYoutube].map((s) => publishPlan(s, {}, {}).aiLabel)).toEqual([true, true, false, false]);
+    expect(publishPlan(footage, { aiLabel: true }, {}).aiLabel).toBe(true);
+    expect(publishPlan(base(), { noAiLabel: true }, {}).aiLabel).toBe(false);
+    expect(publishPlan(footage, { aiLabel: true, noAiLabel: true }, {}).aiLabel).toBe(false);
+    // Etiket değişince gönderi de değişir: yeni request_id.
+    expect(publishPlan(base(), { noAiLabel: true }, {}).requestId).not.toBe(publishPlan(base(), {}, {}).requestId);
+  });
+
   it("rejects bad options and missing files before any request", () => {
     expect(() => publishPlan(base(), { platform: "youtube,myspace" }, {})).toThrow("--platform youtube,tiktok,instagram");
     expect(() => publishPlan(base(), { platform: " , " }, {})).toThrow("--platform");
@@ -92,6 +104,7 @@ describe("publishEpisode", () => {
     expect(h.out).toContain("  Profil:      (UPLOAD_POST_USER tanımlı değil)");
     expect(h.out).toContain("  Zaman:       2026-12-05T18:00 (UTC)");
     expect(h.out).toContain("  Küçük resim: " + thumb);
+    expect(h.out).toContain("  YZ etiketi:  açık (is_ai_generated)");
     expect(h.out.at(-1)).toBe("Deneme (--dry-run): hiçbir şey gönderilmedi.");
     const p = harness([]);
     await publishEpisode(base({ package: undefined }), { dryRun: true, short: true, schedule: "2026-12-05T18:00", timezone: "Europe/Istanbul" }, p.deps);
@@ -143,10 +156,11 @@ describe("publishEpisode", () => {
 
   it("schedules a public post and reports the job without polling", async () => {
     const h = harness([json(202, { success: true, job_id: "job-1" })]);
-    await publishEpisode(base(), { short: true, platform: "tiktok,instagram", privacy: "public", schedule: "2026-12-05T18:00", timezone: "Europe/Istanbul" }, h.deps);
+    await publishEpisode(base(), { short: true, platform: "tiktok,instagram", privacy: "public", schedule: "2026-12-05T18:00", timezone: "Europe/Istanbul", noAiLabel: true }, h.deps);
+    expect(h.out).toContain("  YZ etiketi:  kapalı (is_ai_generated)");
     const f = h.form();
     expect([f.get("privacyStatus"), f.get("privacy_level"), f.get("scheduled_date"), f.get("timezone")]).toEqual(["public", "PUBLIC_TO_EVERYONE", "2026-12-05T18:00", "Europe/Istanbul"]);
-    expect([f.has("description"), f.has("thumbnail"), f.get("title")]).toEqual([false, false, "Kısa başlık"]);
+    expect([f.has("description"), f.has("thumbnail"), f.get("title"), f.get("is_ai_generated")]).toEqual([false, false, "Kısa başlık", "false"]);
     expect(h.calls).toHaveLength(1);
     expect(h.out.at(-1)).toContain("Zamanlandı: job_id=job-1");
   });

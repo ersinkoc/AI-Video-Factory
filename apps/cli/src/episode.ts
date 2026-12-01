@@ -80,6 +80,8 @@ export interface EpisodeArgs {
   schedule?: string;
   timezone?: string;
   dryRun?: boolean;
+  aiLabel?: boolean;
+  noAiLabel?: boolean;
 }
 
 const parseStage = (s: string | undefined): Stage | undefined => {
@@ -279,8 +281,8 @@ export async function episodeCommand(
     }
     case "publish": {
       if (!id) throw new Error("bölüm kimliği gerekli");
-      const { short, platform, privacy, schedule, timezone, dryRun } = args;
-      await publishEpisode(await pipeline.load(id), { short, platform, privacy, schedule, timezone, dryRun }, publishDeps());
+      const { short, platform, privacy, schedule, timezone, dryRun, aiLabel, noAiLabel } = args;
+      await publishEpisode(await pipeline.load(id), { short, platform, privacy, schedule, timezone, dryRun, aiLabel, noAiLabel }, publishDeps());
       return;
     }
     default:

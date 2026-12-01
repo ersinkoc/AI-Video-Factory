@@ -165,7 +165,9 @@ pnpm ys episode publish <id> --short --platform tiktok,instagram --privacy publi
 - The command prints the file, platforms, title, privacy and time before sending.
 - `--privacy` defaults to `UPLOAD_POST_PRIVACY` or `private`. TikTok gets `SELF_ONLY` unless it is `public`.
   Instagram has no private posts, so it needs `--privacy public`.
-- Every post is labelled as AI-generated (`is_ai_generated`).
+- Episodes made from a topic and motion-graphics films are labelled as AI-generated (`is_ai_generated`).
+  Shorts cut from your own footage or from your YouTube video are not, since the material is yours.
+  `--ai-label` or `--no-ai-label` overrides the default; the plan shows which one applies.
 - A repeated command sends the same `request_id` and idempotency key, so it does not post twice. If the result
   is unknown (network error or server error), the command checks the status and says so; do not run it again,
   check the post in the Upload-Post dashboard.

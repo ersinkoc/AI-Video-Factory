@@ -31,6 +31,9 @@ export interface PublishArgs {
   schedule?: string;
   timezone?: string;
   dryRun?: boolean;
+  /** YZ etiketi: varsayılan yalnız üretilmiş bölümlerde (konu, film) açık; bayraklar ezer, --no-ai-label kazanır. */
+  aiLabel?: boolean;
+  noAiLabel?: boolean;
 }
 
 export interface PublishDeps {
@@ -57,6 +60,8 @@ export interface PublishPlan {
   privacy: Privacy;
   schedule?: string;
   timezone?: string;
+  /** is_ai_generated: kullanıcının kendi videosundan (footage, YouTube adayı) kesilen Short'ta varsayılan kapalı. */
+  aiLabel: boolean;
   /** Aynı video, metin, platform ve zaman için hep aynı: tekrar çalıştırmak ikinci gönderi açmaz (Idempotency-Key). */
   requestId: string;
 }
@@ -85,8 +90,10 @@ export function publishPlan(state: EpisodeState, args: PublishArgs, env: Publish
   // Short'un başlığı short aşamasında paketten seçilir; ana videonun açıklaması bölüm satırları ve hashtag'leri içerir.
   const title = args.short ? state.short!.title : (pkg?.title ?? state.input.topic);
   const thumbnail = args.short || !platforms.includes("youtube") ? undefined : state.render?.thumbnail;
+  const own = Boolean(state.input.footage || state.input.fromYoutube);
+  const aiLabel = args.noAiLabel ? false : args.aiLabel || !own;
   const requestId = createHash("sha256")
-    .update(JSON.stringify([state.id, out.path, out.at, platforms, title, privacy, args.schedule, args.timezone]))
+    .update(JSON.stringify([state.id, out.path, out.at, platforms, title, privacy, args.schedule, args.timezone, aiLabel]))
     .digest("hex")
     .slice(0, 32);
   return {
@@ -99,6 +106,7 @@ export function publishPlan(state: EpisodeState, args: PublishArgs, env: Publish
     privacy: privacy as Privacy,
     schedule: args.schedule,
     timezone: args.schedule ? args.timezone : undefined,
+    aiLabel,
     requestId: `ys-${requestId}`,
   };
 }
@@ -118,7 +126,7 @@ export async function publishEpisode(state: EpisodeState, args: PublishArgs, dep
   print(`  Zaman:       ${plan.schedule ? `${plan.schedule}${plan.timezone ? ` (${plan.timezone})` : " (UTC)"}` : "hemen"}`);
   print(`  Küçük resim: ${plan.thumbnail ?? "yok"}`);
   print(`  Etiketler:   ${plan.tags.join(", ") || "yok"}`);
-  print("  YZ etiketi:  açık (is_ai_generated)");
+  print(`  YZ etiketi:  ${plan.aiLabel ? "açık" : "kapalı"} (is_ai_generated)`);
   print(`  request_id:  ${plan.requestId}`);
   if (args.dryRun) {
     print("Deneme (--dry-run): hiçbir şey gönderilmedi.");
@@ -167,7 +175,7 @@ async function uploadForm(plan: PublishPlan, user: string, episodeId: string): P
   form.append("privacyStatus", plan.privacy);
   if (plan.platforms.includes("tiktok")) form.append("privacy_level", plan.privacy === "public" ? "PUBLIC_TO_EVERYONE" : "SELF_ONLY");
   // Yapay zekâyla üretilmiş içerik: YouTube containsSyntheticMedia, TikTok AIGC ve Instagram "AI info" etiketi.
-  form.append("is_ai_generated", "true");
+  form.append("is_ai_generated", String(plan.aiLabel));
   form.append("async_upload", "true");
   form.append("request_id", plan.requestId);
   form.append("external_id", episodeId);
