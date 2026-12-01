@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -47,7 +47,12 @@ function harness(replies: Reply[], env: PublishDeps["env"] = { UPLOAD_POST_API_K
   return { deps, calls, out, sleeps, uploads, form: () => uploads()[0]!.init.body as FormData };
 }
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  // Gönderim kaydı testler arasında taşınmaz.
+  for (const f of [video, short]) rmSync(`${f}.upload-post.json`, { force: true });
+});
+const ledger = (f = video) => JSON.parse(readFileSync(`${f}.upload-post.json`, "utf8")) as { key: string; requestId: string; outcome: string; jobId?: string }[];
 
 describe("publishPlan", () => {
   it("defaults to the main video on YouTube, private, with the package texts and thumbnail", () => {
@@ -83,12 +88,32 @@ describe("publishPlan", () => {
     expect(publishPlan(base(), { noAiLabel: true }, {}).requestId).not.toBe(publishPlan(base(), {}, {}).requestId);
   });
 
+  it("keys the request on the profile and every published field, and keeps identical retries stable", () => {
+    const env = { UPLOAD_POST_USER: "kanal" };
+    const id = (s = base(), e: PublishDeps["env"] = env) => publishPlan(s, {}, e).requestId;
+    const first = id();
+    expect(id(base(), { UPLOAD_POST_USER: " kanal " })).toBe(first);
+    expect(id(base(), { UPLOAD_POST_USER: "ikinci" })).not.toBe(first);
+    expect(id(base({ package: { ...base().package!, description: "Yeni açıklama" } }))).not.toBe(first);
+    expect(id(base({ package: { ...base().package!, tags: ["tarih"] } }))).not.toBe(first);
+    const t = join(dir, "e2.jpg");
+    writeFileSync(t, "kapak");
+    const withThumb = base({ render: { path: video, at: "r1", thumbnail: t } });
+    const before = id(withThumb);
+    expect(id(withThumb)).toBe(before);
+    utimesSync(t, new Date(0), new Date(1_000_000));
+    expect(id(withThumb)).not.toBe(before);
+  });
+
   it("rejects bad options and missing files before any request", () => {
     expect(() => publishPlan(base(), { platform: "youtube,myspace" }, {})).toThrow("--platform youtube,tiktok,instagram");
     expect(() => publishPlan(base(), { platform: " , " }, {})).toThrow("--platform");
     expect(() => publishPlan(base(), { privacy: "secret" }, {})).toThrow("--privacy private|unlisted|public");
     expect(() => publishPlan(base(), { platform: "instagram" }, {})).toThrow("Instagram'da gizli paylaşım yok");
     expect(publishPlan(base(), { platform: "instagram", privacy: "public" }, {}).platforms).toEqual(["instagram"]);
+    // Ortamdaki public varsayılanı Instagram için açık onay sayılmaz; diğer platformlarda geçerli.
+    expect(() => publishPlan(base(), { platform: "instagram" }, { UPLOAD_POST_PRIVACY: "public" })).toThrow("komutta --privacy public");
+    expect(publishPlan(base(), { platform: "tiktok" }, { UPLOAD_POST_PRIVACY: "public" }).privacy).toBe("public");
     expect(() => publishPlan(base(), { schedule: "yarın" }, {})).toThrow("--schedule ISO-8601");
     expect(() => publishPlan(base({ render: undefined }), {}, {})).toThrow("render edilmedi");
     expect(() => publishPlan(base({ short: undefined }), { short: true }, {})).toThrow("Short'u yok");
@@ -126,7 +151,7 @@ describe("publishEpisode", () => {
       json(200, { status: "completed", results: [{ platform: "youtube", success: true, post_url: "https://youtu.be/v" }, { platform: "tiktok", success: true, message: "Uploaded" }, { platform: "x", success: false }] }),
     ]);
     await publishEpisode(base(), { platform: "youtube,tiktok" }, h.deps);
-    const plan = publishPlan(base(), { platform: "youtube,tiktok" }, {});
+    const plan = publishPlan(base(), { platform: "youtube,tiktok" }, h.deps.env);
     const [upload, ...polls] = h.calls;
     expect(upload!.url).toBe("https://api.upload-post.com/api/upload");
     expect(upload!.init.headers).toEqual({ Authorization: "Apikey test-key", "Idempotency-Key": plan.requestId });
@@ -227,6 +252,85 @@ describe("publishEpisode", () => {
     expect(h.out.at(-1)).toBe("  youtube: ✗ Video too long");
     const bare = harness([json(200, { success: true }), json(200, { status: "failed" })]);
     await expect(publishEpisode(base(), {}, bare.deps)).rejects.toThrow("Yayın başarısız: ayrıntılar yukarıda");
+  });
+});
+
+describe("publishEpisode attempt record", () => {
+  it("records the attempt and, run again, checks its status instead of uploading", async () => {
+    const h = harness([json(200, { success: true }), json(200, { status: "completed", results: [] })]);
+    await publishEpisode(base(), {}, h.deps);
+    const plan = publishPlan(base(), {}, h.deps.env);
+    expect(ledger()).toMatchObject([{ key: plan.requestId, requestId: plan.requestId, outcome: "completed" }]);
+    const again = harness([json(200, { status: "completed" })]);
+    await expect(publishEpisode(base(), {}, again.deps)).rejects.toThrow(`request_id=${plan.requestId}, durum: completed). İkinci bir gönderi açmak için --force-new`);
+    expect(again.uploads()).toHaveLength(0);
+    expect(again.calls.map((c) => c.url)).toEqual([`https://api.upload-post.com/api/uploadposts/status?request_id=${plan.requestId}`]);
+    const dry = harness([]);
+    await publishEpisode(base(), { dryRun: true }, dry.deps);
+    expect(dry.out).toContainEqual(expect.stringMatching(/^  Önceki: .* completed \(request_id=ys-/));
+  });
+
+  it("refuses again while the earlier result is unknown or scheduled, and --force-new opens a new post", async () => {
+    const lost = harness([json(502, {})]);
+    await expect(publishEpisode(base(), {}, lost.deps)).rejects.toThrow("Sonuç bilinmiyor");
+    expect(ledger()[0]!.outcome).toBe("unknown");
+    const still = harness([json(404, {})]);
+    await expect(publishEpisode(base(), {}, still.deps)).rejects.toThrow("durum: unknown). İkinci bir gönderi açmak için --force-new");
+    expect(still.uploads()).toHaveLength(0);
+    const forced = harness([json(200, { success: true }), json(200, { status: "completed", results: [] })]);
+    await publishEpisode(base(), { forceNew: true }, forced.deps);
+    const sent = forced.form().get("request_id");
+    expect(sent).toMatch(/^ys-[0-9a-f]{32}$/);
+    expect(sent).not.toBe(ledger()[0]!.requestId);
+    expect(forced.uploads()[0]!.init.headers).toMatchObject({ "Idempotency-Key": sent });
+    expect(ledger().map((a) => a.outcome)).toEqual(["unknown", "completed"]);
+
+    const args = { short: true, platform: "tiktok", schedule: "2026-12-05T18:00" };
+    await publishEpisode(base(), args, harness([json(200, { success: true, job_id: "job-9" })]).deps);
+    expect(ledger(short)).toMatchObject([{ outcome: "scheduled", jobId: "job-9" }]);
+    const twice = harness([]);
+    await expect(publishEpisode(base(), args, twice.deps)).rejects.toThrow("durum: scheduled)");
+    expect(twice.calls).toHaveLength(0);
+  });
+
+  it("sends again with a new request_id when the earlier attempt was rejected or failed", async () => {
+    await expect(publishEpisode(base(), {}, harness([json(400, { message: "bad" })]).deps)).rejects.toThrow("reddetti (400)");
+    expect(ledger()[0]!.outcome).toBe("rejected");
+    const retry = harness([json(200, { success: true }), json(200, { status: "failed", message: "x" })]);
+    await expect(publishEpisode(base(), {}, retry.deps)).rejects.toThrow("Yayın başarısız");
+    expect(retry.uploads()).toHaveLength(1);
+    const third = harness([json(200, { success: true }), json(200, { status: "completed", results: [] })]);
+    await publishEpisode(base(), {}, third.deps);
+    const ids = ledger().map((a) => a.requestId);
+    expect(new Set(ids).size).toBe(3);
+    expect(ledger().map((a) => a.outcome)).toEqual(["rejected", "failed", "completed"]);
+  });
+
+  it("uploads again when an attempt with an unknown result turns out to have failed, and ignores an unreadable record", async () => {
+    await expect(publishEpisode(base(), {}, harness([json(503, {})]).deps)).rejects.toThrow("Sonuç bilinmiyor");
+    const later = harness([json(200, { status: "failed" }), json(200, { success: true }), json(200, { status: "completed", results: [] })]);
+    await publishEpisode(base(), {}, later.deps);
+    expect(later.uploads()).toHaveLength(1);
+    expect(ledger().map((a) => a.outcome)).toEqual(["failed", "completed"]);
+    writeFileSync(`${video}.upload-post.json`, "{}");
+    const fresh = harness([json(200, { success: true }), json(200, { status: "completed", results: [] })]);
+    await publishEpisode(base(), {}, fresh.deps);
+    expect(fresh.form().get("request_id")).toBe(publishPlan(base(), {}, fresh.deps.env).requestId);
+  });
+
+  it("reports a thumbnail removed after planning as a local error, before sending or recording anything", async () => {
+    const t = join(dir, "gider.jpg");
+    writeFileSync(t, "kapak");
+    const h = harness([]);
+    const print = h.deps.print;
+    // Plan yazıldıktan sonra, form hazırlanmadan önce dosya silinir.
+    h.deps.print = (l) => {
+      print(l);
+      if (l.startsWith("  YZ etiketi:") && existsSync(t)) unlinkSync(t);
+    };
+    await expect(publishEpisode(base({ render: { path: video, at: "r1", thumbnail: t } }), {}, h.deps)).rejects.toThrow(/ENOENT|Unable to open file/);
+    expect(h.calls).toHaveLength(0);
+    expect(existsSync(`${video}.upload-post.json`)).toBe(false);
   });
 });
 
