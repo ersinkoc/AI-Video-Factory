@@ -137,7 +137,8 @@ export async function publishEpisode(state: EpisodeState, args: PublishArgs, dep
   if (res && REJECTED.has(res.status)) throw new Error(`Upload-Post isteği reddetti (${res.status}): ${reason(body)}`);
   if (res?.status === 429) throw new Error(`Upload-Post plan sınırı (429): ${reason(body)}`);
   if (res?.ok && body?.success === false) throw new Error(`Upload-Post isteği reddetti: ${reason(body)}`);
-  if (res?.ok && typeof body?.job_id === "string") {
+  // Zamansız eşzamansız yükleme de job_id döndürür: yalnız tarih istendiyse "zamanlandı" sayılır, yoksa request_id izlenir.
+  if (res?.ok && plan.schedule && typeof body?.job_id === "string") {
     print(`Zamanlandı: job_id=${body.job_id}. Durum: Upload-Post panelinde ya da /api/uploadposts/status?job_id=${body.job_id}`);
     return;
   }

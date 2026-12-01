@@ -151,6 +151,15 @@ describe("publishEpisode", () => {
     expect(h.out.at(-1)).toContain("Zamanlandı: job_id=job-1");
   });
 
+  it("does not treat the job_id of an immediate async upload as scheduled and keeps polling the request_id", async () => {
+    const h = harness([json(200, { success: true, request_id: "x", job_id: "job-async" }), json(200, { status: "completed", results: [] })]);
+    await publishEpisode(base(), {}, h.deps);
+    expect(h.calls).toHaveLength(2);
+    expect(h.calls[1]!.url).toContain("/uploadposts/status?request_id=ys-");
+    expect(h.out.some((l) => l.startsWith("Zamanlandı"))).toBe(false);
+    expect(h.out.at(-1)).toBe("Yayınlandı.");
+  });
+
   it("treats 400/401/403/422 as a final rejection and does not poll", async () => {
     for (const [status, body, text] of [
       [400, { success: false, message: "title too long" }, "reddetti (400): title too long"],
