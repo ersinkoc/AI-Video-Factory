@@ -120,6 +120,8 @@ A narrated, illustrated video on any subject, 16:9 or 9:16.
 - from a horizontal episode, a 9:16 `<id>.short.mp4`;
 - a review report for every shot.
 
+Posting is up to you. To send the package to YouTube, TikTok or Instagram from the terminal, see [Publishing](docs/CLI.md#publishing-optional) (optional, off by default).
+
 **Cost**
 - Claude agents.
 - Narration (TTS).

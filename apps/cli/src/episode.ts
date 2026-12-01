@@ -19,6 +19,7 @@ import {
   type Stage,
 } from "@ys/pipeline";
 import type { AssetStore } from "@ys/storage";
+import { publishDeps, publishEpisode } from "./publish.ts";
 
 const run = promisify(execFile);
 
@@ -73,6 +74,12 @@ export interface EpisodeArgs {
   color?: string[];
   asset?: string[];
   narration?: boolean;
+  /** İsteğe bağlı yayın (Upload-Post): platformlar (virgüllü), gizlilik, zaman ve deneme. */
+  platform?: string;
+  privacy?: string;
+  schedule?: string;
+  timezone?: string;
+  dryRun?: boolean;
 }
 
 const parseStage = (s: string | undefined): Stage | undefined => {
@@ -270,8 +277,14 @@ export async function episodeCommand(
       printSummary(await pipeline.load(id));
       return;
     }
+    case "publish": {
+      if (!id) throw new Error("bölüm kimliği gerekli");
+      const { short, platform, privacy, schedule, timezone, dryRun } = args;
+      await publishEpisode(await pipeline.load(id), { short, platform, privacy, schedule, timezone, dryRun }, publishDeps());
+      return;
+    }
     default:
-      throw new Error("Kullanım: episode new|run|show|preview|approve|select|audit|shorts");
+      throw new Error("Kullanım: episode new|run|show|preview|approve|select|audit|shorts|publish");
   }
 }
 
